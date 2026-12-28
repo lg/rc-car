@@ -1,0 +1,7 @@
+esp32/managed_components/
+node_modules/
+training/takes/*.iq
+training/fake/
+*.log
+.DS_Store
+secrets.h

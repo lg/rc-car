@@ -1,0 +1,41 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RC car</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f6f4;--fg:#1b1b1a;--dim:#6b6b67;--line:#d5d5cf;--key:#fff;--go:#c8202f}
+@media(prefers-color-scheme:dark){:root{--bg:#161615;--fg:#f1f1ee;--dim:#a0a09a;--line:#3a3a35;--key:#242422;--go:#e5404e}}
+*{box-sizing:border-box}body{margin:0;height:100dvh;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:14px;padding:16px;user-select:none;-webkit-user-select:none}
+header{display:flex;gap:16px;align-items:center;min-height:36px}#status{flex:1}#numbers{color:var(--dim);font-variant-numeric:tabular-nums}
+button{font:inherit;color:inherit;background:var(--key);border:1px solid var(--line);border-radius:8px;padding:6px 14px;cursor:pointer}button.main{background:var(--go);border-color:var(--go);color:#fff}
+#view{position:relative;background:#000;border-radius:12px;overflow:hidden;min-height:0}canvas{width:100%;height:100%;object-fit:contain;display:block}canvas.flip{transform:rotate(180deg)}
+#cover{position:absolute;inset:0;display:grid;place-items:center;color:#fff;background:#000a;text-align:center;padding:20px;font-size:20px}#cover:empty{display:none}
+#keys{display:grid;grid-template:repeat(2,52px)/repeat(3,64px);gap:6px;justify-content:center;touch-action:none}
+#keys button{padding:0;font-size:22px;border-radius:10px;touch-action:none}#keys button.on{background:var(--go);border-color:var(--go);color:#fff}
+</style>
+<header><div id="status" role="status">Connecting</div><div id="numbers"></div><button id="load" class="main" hidden>Load car program</button><button id="flip">Flip picture</button></header>
+<div id="view"><canvas width="640" height="480"></canvas><div id="cover"></div></div>
+<div id="keys"><button data-k="ArrowUp" style="grid-area:1/2" aria-label="Forward">↑</button><button data-k="ArrowLeft" style="grid-area:2/1" aria-label="Left">←</button><button data-k="ArrowDown" style="grid-area:2/2" aria-label="Backward">↓</button><button data-k="ArrowRight" style="grid-area:2/3" aria-label="Right">→</button></div>
+<script>
+const $=i=>document.getElementById(i),canvas=document.querySelector("canvas"),ctx=canvas.getContext("2d"),held=new Set(),buttons=[...document.querySelectorAll("#keys button")];
+let ws,state={},busy=false,count=0,fps=0,lastPicture=0;
+// Opposite keys cancel out
+function move(){const y=held.has("ArrowUp")-held.has("ArrowDown"),x=held.has("ArrowRight")-held.has("ArrowLeft");return[y>0?"forward":y<0?"backward":"",x>0?"right":x<0?"left":""].filter(Boolean).join("-")}
+function send(){if(ws?.readyState===1)ws.send(move())}
+function press(k,on){if(on===held.has(k)||on&&state.link!=="car")return;on?held.add(k):held.delete(k);for(const b of buttons)b.classList.toggle("on",held.has(b.dataset.k));send()}
+function letGo(){for(const k of[...held])press(k,false)}
+addEventListener("keydown",e=>{if(e.key.startsWith("Arrow")&&!e.metaKey&&!e.ctrlKey&&!e.altKey){e.preventDefault();if(!e.repeat)press(e.key,true)}});
+addEventListener("keyup",e=>{if(e.key.startsWith("Arrow"))press(e.key,false);if(e.key==="Meta")letGo()}); // macOS drops the keyup of keys held with Command
+addEventListener("blur",letGo);document.addEventListener("visibilitychange",()=>document.hidden&&letGo());
+for(const b of buttons){b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);press(b.dataset.k,true)};b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>press(b.dataset.k,false);b.oncontextmenu=e=>e.preventDefault()}
+setInterval(()=>held.size&&send(),100); // the car stops when these stop coming
+setInterval(()=>{fps=count;count=0;show()},1000);
+const flip=on=>{canvas.classList.toggle("flip",on);localStorage.flip=on?1:""};flip(!!localStorage.flip);$("flip").onclick=e=>{flip(!canvas.classList.contains("flip"));e.target.blur()};
+$("load").onclick=()=>{fetch("/load",{method:"POST"})};
+function show(){const on=state.link==="car",fresh=Date.now()-lastPicture<1500;
+ $("status").textContent={car:"Connected",other:"The ESP32 runs another project's program",offline:"The ESP32 is not on the Wi-Fi",busy:"Another project is using the ESP32",loading:"Loading the car program, about 25 seconds"}[state.link]??"Connecting";
+ $("load").hidden=state.link!=="other";$("numbers").textContent=on?`${fps} fps · Wi-Fi ${state.signal} dBm`:"";
+ $("cover").textContent=!on?(state.error??(state.link==="offline"?"Plug the ESP32 in":state.link==="other"?"Load the car program to start":"")):fresh?"":/^ESP_/.test(state.camera)?`The camera did not start (${state.camera}). Driving still works.`:"Waiting for the camera"}
+function open(){ws=new WebSocket(`ws://${location.host}/ws`);ws.binaryType="blob";
+ ws.onmessage=async e=>{if(typeof e.data==="string"){state=JSON.parse(e.data);if(state.link!=="car")letGo();return show()} // a key held since before does not drive again
+  lastPicture=Date.now();count++;if(busy)return;busy=true;try{const p=await createImageBitmap(e.data);if(canvas.width!==p.width||canvas.height!==p.height){canvas.width=p.width;canvas.height=p.height}ctx.drawImage(p,0,0);p.close()}catch{}busy=false;if($("cover").textContent)show()};
+ ws.onclose=()=>{state={};letGo();show();setTimeout(open,1000)}}
+open();
+</script></html>

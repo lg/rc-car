@@ -1,0 +1,8 @@
+{
+  "name": "rc-car",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "bun build car.ts training/*.ts --target=bun --outdir=/tmp/rc-car-check > /dev/null && bun training/refine.ts"
+  }
+}

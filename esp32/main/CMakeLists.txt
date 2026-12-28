@@ -1,0 +1,1 @@
+idf_component_register(SRCS "main.c" INCLUDE_DIRS "." "$ENV{HOME}/.cache/rc-car" PRIV_REQUIRES esp_wifi nvs_flash app_update esp_timer mbedtls hal esp_driver_gpio esp_driver_gptimer esp_driver_pcnt esp_rom esp32-camera)

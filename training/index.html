@@ -1,0 +1,34 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RC remote training</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f6f4;--fg:#1b1b1a;--dim:#6b6b67;--line:#dcdcd7;--go:#c8202f;--ok:#1d7a43}
+@media(prefers-color-scheme:dark){:root{--bg:#161615;--fg:#f1f1ee;--dim:#a0a09a;--line:#34342f;--go:#e5404e;--ok:#4fbf7d}}
+*{box-sizing:border-box}body{margin:0;min-height:100dvh;background:var(--bg);color:var(--fg);font:17px/1.4 system-ui;display:flex;flex-direction:column;align-items:center;padding:20px;transition:background .15s}
+body.hold{background:var(--go);--fg:#fff;--dim:#ffffffcc;--line:#ffffff55;--ok:#fff}
+#status{font-size:18px;color:var(--dim);text-align:center}main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:8px}
+#arrow{font-size:min(34vw,200px);line-height:1;height:1.05em}#phase{font-size:22px;color:var(--dim)}h1{font-size:clamp(38px,10vw,84px);line-height:1.05;margin:0}#how{font-size:20px;max-width:32ch}
+#bar{width:min(420px,80vw);height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin-top:18px}#bar i{display:block;height:100%;width:0;background:var(--fg)}
+button{font:600 22px system-ui;padding:16px 44px;border:0;border-radius:12px;background:var(--go);color:#fff;margin-top:20px;cursor:pointer}button:disabled{opacity:.45}
+ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 18px;justify-content:center;max-width:760px;font-size:15px;color:var(--dim)}li.ok{color:var(--ok)}li.now{color:var(--fg);font-weight:600}
+</style>
+<div id="status">Connecting to the dongle</div>
+<main><div id="arrow"></div><div id="phase">RC remote training</div><h1 id="move">Ready?</h1><div id="how">Turn the remote on and stand 3 to 6 feet from the antenna. Hold each move while the screen is red.</div><div id="bar" hidden><i></i></div><button id="go" disabled>Start</button></main><ul id="list"></ul>
+<script>
+const M=[["idle","Hands off","✋","Remote on, touch nothing"],["forward","Forward","⬆","Left stick up"],["backward","Backward","⬇","Left stick down"],["left","Left","⬅","Right stick left"],["right","Right","➡","Right stick right"],["forward-left","Forward + left","⬉","Both sticks"],["forward-right","Forward + right","⬈","Both sticks"],["backward-left","Backward + left","⬋","Both sticks"],["backward-right","Backward + right","⬊","Both sticks"],["button","Center button","⏺","Hold the red button"]];
+const $=i=>document.getElementById(i),sleep=t=>new Promise(r=>setTimeout(r,t)),post=p=>fetch(p,{method:"POST"}).then(r=>r.json());
+let running=false;
+const say=t=>{try{speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(t))}catch{}};
+$("list").innerHTML=M.map(m=>`<li id="l-${m[0]}">${m[1]}</li>`).join("");
+function show(phase,m,how,hold,ms){$("phase").textContent=phase;$("move").textContent=m[1];$("arrow").textContent=m[2]+"\uFE0E";$("how").textContent=how;document.body.className=hold?"hold":"";
+ $("bar").hidden=!ms;if(ms)$("bar").firstChild.animate([{width:"0%"},{width:"100%"}],{duration:ms,fill:"forwards"})}
+async function poll(){for(;;){if(finished)return;try{const s=await(await fetch("/level")).json();$("status").textContent=!s.live?(s.usb||"Connecting to the dongle"):s.heard?`Hearing the remote (${s.snr.toFixed(0)} dB)`:"Dongle is live, remote is quiet";if(!running)$("go").disabled=!s.live}catch{$("status").textContent="Lost the server"}await sleep(400)}}
+let finished=false;poll();
+$("go").onclick=async()=>{running=true;$("go").hidden=true;try{await navigator.wakeLock?.request("screen")}catch{}
+ let missed=[];
+ for(const m of M){const li=$("l-"+m[0]);li.className="now";let good=false,r;
+  for(let t=0;t<3&&!good;t++){say((t?"Again. ":"")+m[1]);show(t?"No signal heard, once more":"Get ready",m,m[3],false,2500);await sleep(2500);
+   await post("/hold?move="+m[0]);show(m[0]=="idle"?"Keep still":"HOLD",m,m[3],true,4000);await sleep(4000);r=await post("/decode?move="+m[0]).catch(()=>({}));
+   good=r.live&&(m[0]=="idle"||r.heard)}
+  li.className=good?"ok":"";li.textContent=m[1]+(good?(r.keyed&&r.pulses?` ✓ ${r.pulses}`:" ✓"):" missed");if(!good)missed.push(m[1]);
+  show(good?"Got it":"Moving on",m,"Let go",false,0);if(m[0]!="idle")say("Let go");await sleep(1300)}
+ finished=true;$("status").textContent="Recording finished";show("Training finished",["","All done","✓"],missed.length?"Missed: "+missed.join(", "):"Every move was recorded. Claude will check them now.",false,0);say("All done");await post("/done").catch(()=>{})}
+</script></html>
